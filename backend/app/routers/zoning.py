@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
+import time
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.models.schemas import (
     ZoningAnswerResponse,
@@ -10,7 +11,8 @@ from app.models.schemas import (
     ZoningMapResponse,
     ZoningQuestionRequest,
 )
-from app.services import ai_consultant, zoning_geo, zoning_rag
+from app.deps import Principal, optional_principal
+from app.services import ai_consultant, audit_log, zoning_geo, zoning_rag
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +23,10 @@ _MAP_SUPPORTED_JURISDICTIONS = {"austin_tx"}
 
 
 @router.post("/zoning-ask", response_model=ZoningAnswerResponse)
-async def post_zoning_ask(body: ZoningQuestionRequest) -> ZoningAnswerResponse:
+async def post_zoning_ask(
+    body: ZoningQuestionRequest, principal: Principal | None = Depends(optional_principal)
+) -> ZoningAnswerResponse:
+    started = time.perf_counter()
     if not zoning_rag.index_exists(body.jurisdiction):
         raise HTTPException(
             status_code=503,
@@ -33,13 +38,22 @@ async def post_zoning_ask(body: ZoningQuestionRequest) -> ZoningAnswerResponse:
     parcel = None
     if body.lat is not None and body.lon is not None and body.jurisdiction in _MAP_SUPPORTED_JURISDICTIONS:
         parcel = await zoning_geo.resolve_zoning_at_point(body.lat, body.lon)
-    return await ai_consultant.get_zoning_answer(
+    answer = await ai_consultant.get_zoning_answer(
         question=body.question,
         jurisdiction=body.jurisdiction,
         zoning_district=body.zoning_district,
         address=body.address,
         parcel=parcel,
     )
+    # Audit trail: best-effort and non-blocking for the caller's result.
+    await audit_log.record_zoning_answer(
+        user_id=principal.user_id if principal else None,
+        question=body.question,
+        address=body.address,
+        answer=answer,
+        latency_ms=round((time.perf_counter() - started) * 1000),
+    )
+    return answer
 
 
 @router.post("/zoning-map", response_model=ZoningMapResponse)

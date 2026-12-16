@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import ReportActions from '$lib/components/report/ReportActions';
 import ReportView from '$lib/components/report/ReportView';
 import type { AnalyzeSiteResponse } from '$lib/types';
 import { loadReportSession, clearReportSession } from '$lib/reportSession';
@@ -62,7 +63,9 @@ export default function ReportPage() {
             </button>
           </div>
         </div>
-      ) : null}
+      ) : (
+        <ReportActions reportId={result.report_id} />
+      )}
       <ReportView
         result={result}
         businessType={businessType}
