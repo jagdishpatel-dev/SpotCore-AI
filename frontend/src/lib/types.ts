@@ -83,6 +83,15 @@ export interface AnalyzeSiteResponse {
   transit: TransitBlock;
   summary: string[];
   data_sources?: Record<string, unknown>;
+  /** Set when the analysis was saved to the signed-in user's history. */
+  report_id?: string | null;
+}
+
+export interface CompareSitesResponse {
+  site_a: AnalyzeSiteResponse;
+  site_b: AnalyzeSiteResponse;
+  comparison_winner: string;
+  winner_reason: string;
 }
 
 export type TrendsTimeframe = 'today 3-m' | 'today 12-m' | 'today 5-y' | 'now 7-d';

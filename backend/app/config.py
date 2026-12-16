@@ -31,5 +31,52 @@ class Settings(BaseSettings):
 
     embedding_model: str = "nvidia/llama-nemotron-embed-vl-1b-v2:free"
 
+    # --- Persistence -------------------------------------------------------
+    # Both stores are optional: with the URLs unset the API behaves exactly as
+    # before (anonymous, stateless analysis). Postgres holds relational identity
+    # data (users, refresh tokens); MongoDB holds document data (reports, cache,
+    # audit log) whose shape follows the analysis response as it evolves.
+    database_url: str = ""  # e.g. postgresql+asyncpg://spotcore:spotcore@localhost:5432/spotcore
+    mongodb_url: str = ""  # e.g. mongodb://localhost:27017
+    mongodb_db: str = "spotcore"
+
+    # --- Auth --------------------------------------------------------------
+    jwt_secret: str = ""  # required (>= 32 chars) to enable auth
+    jwt_issuer: str = "spotcore-ai"
+    access_token_ttl_min: int = 15
+    refresh_token_ttl_days: int = 14
+    admin_emails: str = ""  # comma-separated; these emails get role=admin on registration
+    trust_proxy_headers: bool = False  # honor X-Forwarded-For for rate limiting (only behind a trusted proxy)
+    cors_origins: str = "*"  # comma-separated; credentials are only allowed for explicit origins
+
+    # --- Reports / cache ---------------------------------------------------
+    analysis_cache_ttl_s: int = 6 * 3600
+    share_link_ttl_days: int = 7
+
+    # --- Rate limits (per user id, else per client IP) ---------------------
+    rate_limit_login_per_5min: int = 10
+    rate_limit_register_per_hour: int = 10
+    rate_limit_analyze_per_hour: int = 60
+
+    @property
+    def postgres_enabled(self) -> bool:
+        return bool(self.database_url)
+
+    @property
+    def mongo_enabled(self) -> bool:
+        return bool(self.mongodb_url)
+
+    @property
+    def auth_enabled(self) -> bool:
+        return self.postgres_enabled and len(self.jwt_secret) >= 32
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()] or ["*"]
+
 
 settings = Settings()

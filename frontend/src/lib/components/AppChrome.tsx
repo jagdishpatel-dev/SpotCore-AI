@@ -4,6 +4,7 @@ import {
   FLUID_GLASS_BAR_INITIAL,
   type FluidGlassBarProps,
 } from './chrome/fluidGlassDefaults';
+import { useAuth } from '$lib/auth/AuthContext';
 import { clearReportSession } from '$lib/reportSession';
 import { syncGlassCssVars } from './chrome/syncGlassCssVars';
 import BrandMark from './BrandMark';
@@ -78,6 +79,7 @@ export default function AppChrome({
   const { pathname: path, hash } = useLocation();
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
+  const { user, available } = useAuth();
 
   useEffect(() => {
     syncGlassCssVars(barProps);
@@ -137,6 +139,11 @@ export default function AppChrome({
               </NavLink>
             );
           })}
+          {user && (
+            <NavLink href="/history" active={path === '/history'} className="inline-flex" router>
+              History
+            </NavLink>
+          )}
           {routeLinks.map((link) => (
             <NavLink
               key={link.href}
@@ -161,6 +168,11 @@ export default function AppChrome({
             </button>
           ) : (
             <>
+              {available && !user && (
+                <Link to="/login" className="geo-btn-ghost !h-9 !py-0">
+                  Sign in
+                </Link>
+              )}
               <Link
                 to="/analyze"
                 className="geo-btn-primary group !hidden !h-9 !py-0 sm:!inline-flex"

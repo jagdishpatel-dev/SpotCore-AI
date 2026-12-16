@@ -58,6 +58,39 @@ python -m evals.run_zoning_eval --set overlays --mode base_only table
 
 Full method, per-category tables, and the LLM-mode runs are in [`backend/evals/README.md`](backend/evals/README.md).
 
+## Accounts, saved reports, and audit trail
+
+SpotCore uses two databases, each for what it is good at. Both are **optional**: with the URLs unset the API runs statelessly as before, and if MongoDB goes down mid-request the analysis still returns (it just isn't saved).
+
+| Store | Holds | Why this store |
+|---|---|---|
+| **PostgreSQL** (SQLAlchemy 2 async, Alembic) | `users`, `refresh_tokens` | Identity needs uniqueness, foreign keys, and transactions. Refresh-token rotation is a row lock plus an atomic revoke-and-insert. |
+| **MongoDB** (PyMongo async) | saved reports, analysis cache, share links, zoning audit log | A report is one self-contained, versioned document shaped like the analysis response, read whole and never joined. Cache entries and share links expire through TTL indexes. |
+
+**Features**
+
+- **Auth:** Argon2id password hashing, 15-minute JWT access tokens (algorithm pinned, issuer checked), single-use rotating refresh tokens stored only as SHA-256 hashes. Replaying an already-rotated token revokes the whole token family (theft detection). Login does equal work for unknown emails, so accounts can't be enumerated by timing.
+- **Saved reports + history:** signed-in analyses are saved per user (owner-scoped queries, keyset pagination). Saves are idempotent: the same analysis run is stored once.
+- **Score history for a location:** re-run the same place and business type and the history view plots how the score moved.
+- **Insights:** one MongoDB aggregation (`$facet` + `$bucket`) gives totals, average by business type, score distribution, and top locations.
+- **Analysis cache:** results are cached for 6 hours (TTL index). The key includes a hash of the scoring profiles, so editing a weight invalidates cached scores. Mock fallbacks and runs missing POI or census data are never cached.
+- **Share links:** read-only, expiring, revocable. Only a hash of the token is stored, and the public view carries no user identifiers.
+- **Zoning audit log:** every zoning answer is appended with the question, the deterministic status and reason, matched use, table cell, citations, and latency. Readable only by admins (`/admin/zoning-audit`). This is the "traceability" principle made concrete.
+- **Operations:** `/health/ready` reports each store, request IDs on every response and log line, rate limits on login, register, and analyze, a MongoDB circuit breaker (a dead database costs one slow request, not one per call), JSON-Schema validation on the reports collection, and explicit CORS origins.
+
+**Run it**
+
+```bash
+docker compose up -d                       # Postgres 17 + MongoDB 8
+cp .env.example backend/.env               # set JWT_SECRET (>= 32 chars)
+cd backend && source .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head                       # creates the Postgres tables
+uvicorn app.main:app --reload
+```
+
+`pytest` runs the whole suite. The integration tests use throwaway `*_test` databases and skip themselves if the services aren't reachable. See [`docs/DATA_LAYER.md`](docs/DATA_LAYER.md) for design decisions, trade-offs, and known limits.
+
 ## Repo layout
 
 ```
@@ -66,6 +99,8 @@ spotcore-ai/
   frontend/         # React + Vite + Tailwind + Leaflet UI
   docs/
     sample_api_response.json
+    DATA_LAYER.md   # Postgres + MongoDB design notes
+  docker-compose.yml  # local Postgres + MongoDB
   .env.example
 ```
 

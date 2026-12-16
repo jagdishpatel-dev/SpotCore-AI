@@ -138,6 +138,8 @@ class AnalyzeSiteResponse(BaseModel):
     data_sources: dict[str, Any] = Field(default_factory=dict)
     demand_signals: SoftDemandSignals | None = None
     score_inputs: ScoreInputs | None = None
+    # Set when the caller is signed in and the analysis was saved to their history.
+    report_id: str | None = None
 
 
 class CompareSitesResponse(BaseModel):

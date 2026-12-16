@@ -1,0 +1,35 @@
+# Local dev databases for SpotCore. `docker compose up -d` then see .env.example.
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: spotcore-postgres
+    environment:
+      POSTGRES_USER: spotcore
+      POSTGRES_PASSWORD: spotcore
+      POSTGRES_DB: spotcore
+    ports:
+      - "5432:5432"
+    volumes:
+      - spotcore_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spotcore -d spotcore"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mongo:
+    image: mongo:8
+    container_name: spotcore-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - spotcore_mongo:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  spotcore_pg:
+  spotcore_mongo:

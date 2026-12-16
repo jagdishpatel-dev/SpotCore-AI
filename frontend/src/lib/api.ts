@@ -1,18 +1,14 @@
 import type {
   AddressSuggestResponse,
   AnalyzeSiteResponse,
+  CompareSitesResponse,
   TrendsKeywordsResponse,
   TrendsTimeframe,
   ZoningAnswerResponse,
   ZoningMapResponse,
 } from './types';
 
-function baseUrl(): string {
-  const env = import.meta.env.VITE_API_BASE_URL as string | undefined;
-  if (env && env.length > 0) return env.replace(/\/$/, '');
-  if (import.meta.env.DEV) return '/api';
-  return 'http://127.0.0.1:8000';
-}
+import { apiFetch, baseUrl, readError } from './http';
 
 export async function suggestAddress(
   q: string,
@@ -37,7 +33,7 @@ export async function analyzeSite(payload: {
   budget?: number | null;
   radius_m?: number | null;
 }): Promise<AnalyzeSiteResponse> {
-  const res = await fetch(`${baseUrl()}/analyze-site`, {
+  const res = await apiFetch('/analyze-site', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -61,7 +57,7 @@ export async function analyzeCompare(payload: {
   budget?: number | null;
   radius_m?: number | null;
 }): Promise<CompareSitesResponse> {
-  const res = await fetch(`${baseUrl()}/compare-sites`, {
+  const res = await apiFetch('/compare-sites', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -127,7 +123,7 @@ export async function zoningAsk(payload: {
   lat?: number | null;
   lon?: number | null;
 }): Promise<ZoningAnswerResponse> {
-  const res = await fetch(`${baseUrl()}/zoning-ask`, {
+  const res = await apiFetch('/zoning-ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -168,3 +164,89 @@ export async function zoningMap(payload: {
   }
   return res.json() as Promise<ZoningMapResponse>;
 }
+
+// ---------------------------------------------------------------- saved reports
+
+export interface ReportSummary {
+  id: string;
+  created_at: string;
+  analyzed_at: string | null;
+  label: string;
+  address: string;
+  business_type: string;
+  total_score: number;
+  recommendation: string;
+  scores: { demand: number; competition: number; accessibility: number; demographic_fit: number; cost_fit: number | null };
+  shared: boolean;
+}
+
+export interface ReportList {
+  items: ReportSummary[];
+  next_cursor: string | null;
+}
+
+export interface TimelinePoint {
+  report_id: string;
+  created_at: string;
+  total_score: number;
+  delta_vs_previous: number | null;
+}
+
+export interface Timeline {
+  label: string;
+  business_type: string;
+  points: TimelinePoint[];
+  net_change: number | null;
+}
+
+export interface Insights {
+  total_reports: number;
+  avg_score: number | null;
+  best_score: number | null;
+  by_business_type: { business_type: string; count: number; avg_score: number }[];
+  score_distribution: { range: string; count: number }[];
+  top_locations: { report_id: string; label: string; business_type: string; total_score: number }[];
+}
+
+export interface SharedReport {
+  label: string;
+  business_type: string;
+  shared_at: string;
+  expires_at: string;
+  result: AnalyzeSiteResponse;
+  notice: string;
+}
+
+async function getJson<T>(path: string, fallback: string, init?: RequestInit): Promise<T> {
+  const res = await apiFetch(path, init);
+  if (!res.ok) throw new Error(await readError(res, fallback));
+  return res.json() as Promise<T>;
+}
+
+export const listReports = (cursor?: string | null) =>
+  getJson<ReportList>(`/reports?limit=10${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, 'Could not load reports');
+
+export const getInsights = () => getJson<Insights>('/reports/insights', 'Could not load insights');
+
+export const getReport = (id: string) =>
+  getJson<{ summary: ReportSummary; result: AnalyzeSiteResponse }>(`/reports/${id}`, 'Could not open report');
+
+export const getTimeline = (id: string) => getJson<Timeline>(`/reports/${id}/timeline`, 'Could not load history');
+
+export async function deleteReport(id: string): Promise<void> {
+  const res = await apiFetch(`/reports/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await readError(res, 'Could not delete report'));
+}
+
+export const createShareLink = (id: string) =>
+  getJson<{ token: string; path: string; expires_at: string }>(`/reports/${id}/share`, 'Could not create link', {
+    method: 'POST',
+  });
+
+export async function revokeShareLink(id: string): Promise<void> {
+  const res = await apiFetch(`/reports/${id}/share`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await readError(res, 'Could not revoke link'));
+}
+
+export const getSharedReport = (token: string) =>
+  getJson<SharedReport>(`/shared/${encodeURIComponent(token)}`, 'This link is invalid or has expired');
